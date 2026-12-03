@@ -166,7 +166,9 @@ export function parseDirectory(bytes, coordinates = {}) {
     const noticeAfterGoldInstruction = /^(Ювелирные изделия: пишем письмо)\r?\n\r?\n(Меховые и кожаные изделия|Меховые изделия и техника):[ \t]*\r?\n(Добрый день![\s\S]*?Благодарим Вас за терпение и понимание!)$/i.exec(comment);
     const customerNotice = publishable(noticeSection?.[3] ?? noticeAfterGoldInstruction?.[3], 2000);
     const customerNoticeCategory = publishable(noticeSection?.[1] ?? noticeSection?.[2] ?? noticeAfterGoldInstruction?.[2], 120);
-    const note = noticeSection ? comment.slice(noticeSection[0].length) : noticeAfterGoldInstruction?.[1] ?? comment;
+    const rawNote = noticeSection ? comment.slice(noticeSection[0].length) : noticeAfterGoldInstruction?.[1] ?? comment;
+    const mapDirective = noticeSection && /^Скрыть с карты\.?(?:\r?\n|$)/i.exec(rawNote);
+    const note = mapDirective ? rawNote.slice(mapDirective[0].length).trim() : rawNote;
     const goldLetterRequired = note.split(/\r?\n/).some((line) =>
       /(?:ювелирные изделия|по золоту)\s*[:–—-]?\s*(?:пишем|(?:нужно|необходимо)\s+(?:писать|написать|отправить))\s+письмо(?:[.,;! ]|$)/i.test(line.trim()));
     const initialNote = note.split(/^[ \t]*Далее(?=[ \t:]|$)/im, 1)[0];
@@ -181,6 +183,7 @@ export function parseDirectory(bytes, coordinates = {}) {
     const steps = ['moved', 'planned'].includes(status) ? relocationSteps(note, date) : [];
     entries.push({id: String(entries.length + 1), name, address, metro, hours, type, status, date, point, steps,
       goldLetterRequired, ...(point && mapAddress && {mapAddress}),
+      ...(mapDirective && {mapHidden:true}),
       ...(customerNotice && {customerNotice, ...(customerNoticeCategory && {customerNoticeCategory})})});
   }
   if (!hasHeader || !entries.length) throw new Error('unexpected directory columns or empty directory');

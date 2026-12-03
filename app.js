@@ -123,10 +123,11 @@ function matchesService(item, service) {
 
 const shown = (item) => matchesService(item,state.service) &&
   (state.status === 'all' || item.status === state.status);
+const eligibleForMap = (item) => item?.status==='active' && !item.mapHidden;
 
 function computeResults() {
   const query = $('search').value.trim();
-  if (state.origin) return state.sorted.filter((item) => item.status==='active' && item.point && shown(item))
+  if (state.origin) return state.sorted.filter((item) => eligibleForMap(item) && item.point && shown(item))
     .map((item) => ({item, distance:kmBetween(item.point,state.origin.point)}))
     .sort((a,b) => a.distance-b.distance).slice(0,10);
   return state.indexed.filter(({item}) => shown(item))
@@ -261,8 +262,10 @@ function setView(mode) {
   if (mode==='map' && map) {
     requestAnimationFrame(() => {
       map.invalidateSize();
-      if (state.detailId) centerPoint(state.entries.find((x) => x.id===state.detailId)?.point);
-      else if (state.origin) fit(state.results.map(({item}) => item.point).concat([state.origin.point]));
+      if (state.detailId) {
+        const selected = state.entries.find((item) => item.id===state.detailId);
+        if (eligibleForMap(selected)) centerPoint(selected.point);
+      } else if (state.origin) fit(state.results.map(({item}) => item.point).concat([state.origin.point]));
       else fit([...markers.values()].map((m) => m.getLatLng()));
     });
   }
@@ -276,7 +279,7 @@ function select(id) {
   renderDetails(item);
   updateMarkers();
   if (mobile.matches) setView('list');
-  centerPoint(item.point);
+  if (eligibleForMap(item)) centerPoint(item.point);
 }
 
 function toRoute(item, point) {
@@ -451,7 +454,7 @@ function renderDetails(item) {
   if (item.status==='review') details.append(el('p','empty','В таблице требуется уточнить статус отделения.'));
   if (item.address) {
     const extra = el('div','nearby-action');
-    if (!item.point && item.status==='active') extra.append(el('p','step-note','Для этого адреса нет проверенной точки на карте.'));
+    if (!item.point && eligibleForMap(item)) extra.append(el('p','step-note','Для этого адреса нет проверенной точки на карте.'));
     extra.append(button('text-action','Ближайшие к этому адресу',() => {
       state.status = 'all';
       if (item.point) chooseOrigin({name:item.mapAddress || item.address,point:item.point});
@@ -462,7 +465,7 @@ function renderDetails(item) {
         lookup($('search').value);
       }
     }));
-    if (item.point && mobile.matches) extra.append(el('br'),button('text-action','Показать на карте',() => setView('map')));
+    if (eligibleForMap(item) && item.point && mobile.matches) extra.append(el('br'),button('text-action','Показать на карте',() => setView('map')));
     details.append(extra);
   }
   if (item.status==='active') details.append(renderWalkingDirections(item));
@@ -583,9 +586,9 @@ function pin(selected=false, origin=false) {
 }
 function updateMarkers() {
   if (!map) return;
-  const items = state.results.map(({item}) => item).filter((item) => item.status==='active');
+  const items = state.results.map(({item}) => item).filter(eligibleForMap);
   const selected = state.entries.find((entry) => entry.id===state.detailId);
-  if (selected?.status==='active' && !items.some(({id}) => id===selected.id)) items.push(selected);
+  if (eligibleForMap(selected) && !items.some(({id}) => id===selected.id)) items.push(selected);
   const wanted = new Map(items.filter((item) => item.point).map((item) => [item.id,item]));
   for (const [id,marker] of markers) {
     if (!wanted.has(id)) {
@@ -727,7 +730,7 @@ $('search-form').addEventListener('submit',(event) => {
   const exact = state.results.filter(({item}) => norm(item.name)===norm(query) || norm(item.address)===norm(query));
   if (exact.length===1) {
     const item=exact[0].item;
-    if (item.point && norm(item.address)===norm(query)) chooseOrigin({name:item.address,point:item.point});
+    if (eligibleForMap(item) && item.point && norm(item.address)===norm(query)) chooseOrigin({name:item.address,point:item.point});
     else select(item.id);
   } else if (hasNumber(query) || !state.results.length) lookup(query);
   else hideSuggestions();
