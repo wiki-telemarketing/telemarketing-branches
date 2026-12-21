@@ -16,7 +16,7 @@ const icons = {
 };
 const $ = (id) => document.getElementById(id);
 const statusName = {active:'Действует',moved:'Переехало',suspended:'Работа приостановлена',closed:'Закрыто',planned:'Планируется переезд',review:'Уточнить статус'};
-const filterLabels = {all:'Все',active:'Действующие',moved:'Переехавшие',suspended:'Временно не работают',closed:'Закрытые',planned:'Планируется',review:'Уточнить'};
+const filterLabels = {all:'Все',active:'Действующие',aquamarine:'Аквамарины',moved:'Переехавшие',suspended:'Временно не работают',closed:'Закрытые',planned:'Планируется',review:'Уточнить'};
 const statusOrder = ['active','moved','planned','suspended','review','closed'];
 const norm = (s) => String(s ?? '').normalize('NFKC').toLowerCase().replaceAll('ё','е')
   .replace(/[^а-яa-z0-9]+/g,' ').trim();
@@ -121,9 +121,12 @@ function matchesService(item, service) {
   return acceptedCategories(item).some((category) => categories.includes(category.split(' (',1)[0]));
 }
 
-const shown = (item) => matchesService(item,state.service) &&
-  (state.status === 'all' || item.status === state.status);
-const eligibleForMap = (item) => item?.status==='active' && !item.mapHidden;
+const isActiveAquamarine = (item) => item?.status === 'active' && /(?:^| )(?:ак|ak)(?: |$)/.test(norm(item.name));
+const matchesStatus = (item) => state.status === 'aquamarine' ? isActiveAquamarine(item)
+  : state.status === 'all' || item.status === state.status;
+const shown = (item) => matchesService(item,state.service) && matchesStatus(item);
+const eligibleForMap = (item) => item?.status==='active' && !item.mapHidden
+  && (state.status !== 'aquamarine' || isActiveAquamarine(item));
 
 function computeResults() {
   const query = $('search').value.trim();
@@ -136,10 +139,15 @@ function computeResults() {
 }
 
 function renderFilters() {
-  const counts = Object.fromEntries(Object.keys(statusName).map((status) => [status,0]));
-  for (const item of state.entries) if (matchesService(item,state.service)) counts[item.status]++;
-  const statuses = ['all', ...Object.keys(counts).filter((status) => counts[status] > 0)];
-  counts.all = Object.values(counts).reduce((a,b) => a+b,0);
+  const counts = Object.fromEntries(Object.keys(filterLabels).map((status) => [status,0]));
+  for (const item of state.entries) {
+    if (!matchesService(item,state.service)) continue;
+    counts.all++;
+    counts[item.status]++;
+    if (isActiveAquamarine(item)) counts.aquamarine++;
+  }
+  const statuses = Object.keys(counts).filter((status) => status === 'all'
+    || status === 'aquamarine' || counts[status] > 0);
   if (!statuses.includes(state.status)) state.status = 'all';
   for (const old of $('filters').children) old.dataset.existing = 'true';
   for (const status of statuses) {
@@ -150,6 +158,7 @@ function renderFilters() {
         showResults();
         render();
         hideSuggestions();
+        if (status === 'aquamarine') resetMap();
       });
       chip.dataset.filter = status;
       chip.append(el('small'));
@@ -456,7 +465,7 @@ function renderDetails(item) {
     const extra = el('div','nearby-action');
     if (!item.point && eligibleForMap(item)) extra.append(el('p','step-note','Для этого адреса нет проверенной точки на карте.'));
     extra.append(button('text-action','Ближайшие к этому адресу',() => {
-      state.status = 'all';
+      if (state.status !== 'aquamarine') state.status = 'all';
       if (item.point) chooseOrigin({name:item.mapAddress || item.address,point:item.point});
       else {
         showResults();
@@ -623,7 +632,9 @@ function updateMarkers() {
   if (originMarker) map.removeLayer(originMarker);
   originMarker = state.origin ? L.marker(state.origin.point,{icon:pin(false,true),title:state.origin.name,zIndexOffset:1200}).addTo(map) : null;
   $('origin-key').hidden = !state.origin;
-  $('map-title').textContent = state.origin ? 'Ближайшие к точке поиска' : 'Действующие отделения';
+  $('map-title').textContent = state.status === 'aquamarine'
+    ? (state.origin ? 'Ближайшие Аквамарины' : 'Действующие Аквамарины')
+    : (state.origin ? 'Ближайшие к точке поиска' : 'Действующие отделения');
   const missing = items.filter((item) => !item.point).length;
   $('map-info').textContent = wanted.size+' на карте'+(missing ? ' · '+missing+' без проверенной точки' : '')+
     (state.origin ? ' · расстояние по прямой' : '');
@@ -739,7 +750,7 @@ $('clear').addEventListener('click',() => {$('search').value='';resetInput();hid
 document.addEventListener('pointerdown',(event) => {if (!$('search-form').contains(event.target)) hideSuggestions();});
 $('service-filter').addEventListener('change',() => {
   state.service=$('service-filter').value;
-  if (state.service) state.status='active';
+  if (state.service && state.status !== 'aquamarine') state.status='active';
   showResults();
   render();
 });
