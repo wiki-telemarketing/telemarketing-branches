@@ -121,7 +121,12 @@ function matchesService(item, service) {
   return acceptedCategories(item).some((category) => categories.includes(category.split(' (',1)[0]));
 }
 
-const isActiveAquamarine = (item) => item?.status === 'active' && /(?:^| )(?:ак|ak)(?: |$)/.test(norm(item.name));
+function isActiveAquamarine(item) {
+  if (item?.status !== 'active') return false;
+  const name = norm(item.name);
+  // Братиславский-С обслуживает клиентов обоих юрлиц.
+  return name === 'братиславский с' || /(?:^| )(?:ак|ak)(?: |$)/.test(name);
+}
 const matchesStatus = (item) => state.status === 'aquamarine' ? isActiveAquamarine(item)
   : state.status === 'all' || item.status === state.status;
 const shown = (item) => matchesService(item,state.service) && matchesStatus(item);
