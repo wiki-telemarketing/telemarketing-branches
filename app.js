@@ -24,11 +24,12 @@ const searchTerms = (s) => norm(s).split(' ').filter((t) => t && !['ул','ул�
 const hasNumber = (s) => /\d/.test(s);
 const locale = new Intl.Collator('ru');
 const time = new Intl.DateTimeFormat('ru-RU',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',timeZone:'Europe/Moscow'});
+const moscowDay = new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Moscow'});
 const mobile = matchMedia('(max-width:750px)');
 const storageKey = 'mgkl-snapshot-v2';
 const addressCache = new Map();
 const state = {entries:[], sorted:[], indexed:[], stations:[], results:[], status:'all', service:'',
-  origin:null, detailId:null, suggestions:[], focused:-1, geocodeSerial:0, lastData:null, tileUrl:null};
+  origin:null, detailId:null, suggestions:[], focused:-1, geocodeSerial:0, lastData:null, directoryDay:null, tileUrl:null};
 let map, tiles, cluster, originMarker, toastTimer, tileTimer;
 let markers = new Map();
 
@@ -659,20 +660,28 @@ function resetMap() {
   else map.setView([55.751,37.62],10);
 }
 
+function applyDatedClosure(item, today) {
+  if (!item.closureDate) return item;
+  if (item.closureDate < today) return {...item, customerNotice:'', customerNoticeCategory:''};
+  if (item.closureDate === today && item.status === 'active') return {...item, status:'suspended', hours:''};
+  return item;
+}
+
 function ingest(data) {
   const previous = state.entries.find((item) => item.id===state.detailId);
   const first = !state.lastData;
   state.lastData = data;
-  state.entries = data.entries;
+  state.directoryDay = moscowDay.format();
+  state.entries = data.entries.map((item) => applyDatedClosure(item,state.directoryDay));
   state.stations = data.stations.map((s) => ({...s,field:field(s.name,0)}));
-  state.sorted = [...data.entries].sort((a,b) => statusOrder.indexOf(a.status)-statusOrder.indexOf(b.status)||locale.compare(a.name,b.name));
+  state.sorted = [...state.entries].sort((a,b) => statusOrder.indexOf(a.status)-statusOrder.indexOf(b.status)||locale.compare(a.name,b.name));
   state.indexed = state.sorted.map((item) => ({item,fields:[
     field(item.name,0),field(item.address,4),field(item.metro,2),
     ...(item.mapAddress ? [field(item.mapAddress,4)] : []),
     ...item.steps.flatMap((s) => [field(s.name,12),field(s.address,14)]),
   ]}));
   if (previous) {
-    const current = data.entries.find((item) => item.name===previous.name && item.address===previous.address && item.type===previous.type);
+    const current = state.entries.find((item) => item.name===previous.name && item.address===previous.address && item.type===previous.type);
     if (current) {state.detailId=current.id;renderDetails(current);}
     else showResults();
   }
@@ -694,6 +703,7 @@ function syncLabel(data) {
 
 let loading = false;
 async function refresh() {
+  if (state.lastData && moscowDay.format() !== state.directoryDay) ingest(state.lastData);
   if (loading) return;
   loading=true;
   $('refresh').disabled=true;

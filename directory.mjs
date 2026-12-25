@@ -162,11 +162,12 @@ export function parseDirectory(bytes, coordinates = {}) {
     if (!name) continue;
     const address = publishable(value('F'), 350);
     const comment = clean(value('G'));
+    const scheduledClosure = /^Разовое закрытие (\d{4}-\d{2}-\d{2})[ \t]*\r?\n([\s\S]+)$/i.exec(comment);
     const noticeSection = /^(?:Сообщение для клиентов(?: \(([^)\r\n]+)\))?:|(По [^\r\n]{1,95} сообщаем:))[ \t]*\r?\n([\s\S]*?)\r?\n\r?\nСлужебно:[ \t]*\r?\n/i.exec(comment);
     const noticeAfterGoldInstruction = /^(Ювелирные изделия: пишем письмо)\r?\n\r?\n(Меховые и кожаные изделия|Меховые изделия и техника):[ \t]*\r?\n(Добрый день![\s\S]*?Благодарим Вас за терпение и понимание!)$/i.exec(comment);
-    const customerNotice = publishable(noticeSection?.[3] ?? noticeAfterGoldInstruction?.[3], 2000);
-    const customerNoticeCategory = publishable(noticeSection?.[1] ?? noticeSection?.[2] ?? noticeAfterGoldInstruction?.[2], 120);
-    const rawNote = noticeSection ? comment.slice(noticeSection[0].length) : noticeAfterGoldInstruction?.[1] ?? comment;
+    const customerNotice = publishable(scheduledClosure?.[2] ?? noticeSection?.[3] ?? noticeAfterGoldInstruction?.[3], 2000);
+    const customerNoticeCategory = scheduledClosure ? 'Изменение графика' : publishable(noticeSection?.[1] ?? noticeSection?.[2] ?? noticeAfterGoldInstruction?.[2], 120);
+    const rawNote = scheduledClosure ? '' : noticeSection ? comment.slice(noticeSection[0].length) : noticeAfterGoldInstruction?.[1] ?? comment;
     const mapDirective = noticeSection && /^Скрыть с карты\.?(?:\r?\n|$)/i.exec(rawNote);
     const note = mapDirective ? rawNote.slice(mapDirective[0].length).trim() : rawNote;
     const goldLetterRequired = note.split(/\r?\n/).some((line) =>
@@ -184,6 +185,7 @@ export function parseDirectory(bytes, coordinates = {}) {
     entries.push({id: String(entries.length + 1), name, address, metro, hours, type, status, date, point, steps,
       goldLetterRequired, ...(point && mapAddress && {mapAddress}),
       ...(mapDirective && {mapHidden:true}),
+      ...(scheduledClosure && {closureDate:scheduledClosure[1]}),
       ...(customerNotice && {customerNotice, ...(customerNoticeCategory && {customerNoticeCategory})})});
   }
   if (!hasHeader || !entries.length) throw new Error('unexpected directory columns or empty directory');
